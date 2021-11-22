@@ -31,7 +31,7 @@ NOTE: if a directory does not contain a `Dockerfile` image it will not be consid
 
 ## Build system
 
-The current workflow ([`main.yml`](https://github.com/ohmyzsh/docker/blob/main/.github/workflows/main.yml)) is triggered via the `schedule` event on Mondays, Wednesdays and Fridays (cron: `"46 2 * * 1,3,5"`).
+The current workflow ([`main.yml`](https://github.com/ohmyzsh/docker/blob/main/.github/workflows/main.yml)) is triggered via the `schedule` event on Mondays, Wednesdays and Fridays.
 
 First, it calls all `build.sh` scripts for all found image directories (those that contain `Dockerfile` files), which have the logic to build all tags of the image. The build script for `ohmyzsh/zsh`, for instance, dynamically fetches all tags of `zshusers/zsh` and builds `ohmyzsh/zsh` for all of them. The script should properly register the tags as well, **including the `latest` tag**, which is the default when doing `docker pull <image-name>`.
 
