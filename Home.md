@@ -1,4 +1,4 @@
-This repository manages the @ohmyzsh Docker images.
+This repository manages the [@ohmyzsh](https://hub.docker.com/u/ohmyzsh) Docker images.
 
 ## Structure
 
