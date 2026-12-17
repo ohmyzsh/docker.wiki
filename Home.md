@@ -1,80 +1,126 @@
-This repository manages the [@ohmyzsh](https://hub.docker.com/u/ohmyzsh) Docker images.
+This repository manages the [Oh My Zsh](https://github.com/ohmyzsh) Docker images, published to both [Docker Hub](https://hub.docker.com/u/ohmyzsh) and [GitHub Container Registry (GHCR)](https://github.com/ohmyzsh/docker/packages).
+
+Both images support Linux on `amd64` and `arm64`.
+
+| Image             | Description                                        | Docker Hub                                             | GHCR                                                             |
+| ----------------- | -------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------- |
+| `ohmyzsh/zsh`     | Zsh compiled from source on Debian                 | [Docker Hub](https://hub.docker.com/r/ohmyzsh/zsh)     | [GHCR](https://github.com/ohmyzsh/docker/pkgs/container/zsh)     |
+| `ohmyzsh/ohmyzsh` | Oh My Zsh installed on the corresponding Zsh image | [Docker Hub](https://hub.docker.com/r/ohmyzsh/ohmyzsh) | [GHCR](https://github.com/ohmyzsh/docker/pkgs/container/ohmyzsh) |
 
 ## Structure
 
-Each top-level directory contains the code for an image, which has the same name as the directory.
+Each image has its own top-level directory, named after the image.
 
-**Required files**:
-
-- `Dockerfile`: read by the `docker buildx` command.
-- `build.sh`: script to build all the tags of the Docker image. Must use `docker buildx`.
-- `.dockerignore`: lists all files that aren't required to build the image (`build.sh` and `README.md`, if present).
-
-**Optionally**, the directory can have a `README.md` file which will be shown in the Docker Hub page.
-
-Sample image ([`ohmyzsh/zsh`](https://hub.docker.com/r/ohmyzsh/zsh)):
-
-```console
-$ tree -a zsh
-zsh
-├── .dockerignore
-├── build.sh
-├── Dockerfile
-└── README.md
-
-$ cat .dockerignore
-build.sh
-README.md
+```text
+.
+├── .github
+│   ├── scripts
+│   └── workflows
+├── docs
+│   └── ci-workflow.md
+├── ohmyzsh
+│   ├── .dockerignore
+│   ├── Dockerfile
+│   └── README.md
+├── zsh
+│   ├── patches
+│   ├── .dockerignore
+│   ├── Dockerfile
+│   └── README.md
+└── docker-bake.hcl
 ```
 
-NOTE: if a directory does not contain a `Dockerfile` image it will not be considered an image and the build system will ignore it. Therefore, you can add as many directories as you need (e.g. for utilities) as long as they do not have a `Dockerfile` image.
+Each image directory contains the following files:
+
+- `Dockerfile` defines how the image is built.
+- `.dockerignore` excludes unnecessary files from the build context.
+- `README.md` contains the description published to Docker Hub.
+
+Build targets are defined centrally in [`docker-bake.hcl`](https://github.com/ohmyzsh/docker/blob/main/docker-bake.hcl) using Docker Buildx Bake.
+
+## Image tags
+
+The repository currently builds 38 Zsh versions, ranging from `master` down to `4.3.10`, along with their corresponding Oh My Zsh images.
+
+| Image             | Tag                | Description                    |
+| ----------------- | ------------------ | ------------------------------ |
+| `ohmyzsh/zsh`     | `latest`           | Stable Zsh release             |
+| `ohmyzsh/zsh`     | `master`           | Development version            |
+| `ohmyzsh/zsh`     | `5.9.2`            | Specific Zsh release           |
+| `ohmyzsh/ohmyzsh` | `latest`, `master` | Oh My Zsh master on stable Zsh |
+| `ohmyzsh/ohmyzsh` | `master-zsh5.9.2`  | Oh My Zsh master on Zsh 5.9.2  |
+| `ohmyzsh/ohmyzsh` | `master-zshmaster` | Both development branches      |
+
+Oh My Zsh tags follow the `<omz-version>-zsh<zsh-version>` format.
+
+> [!IMPORTANT]
+> Legacy Docker Hub tags with the Zsh version first are frozen and no longer receive updates.
+
+## Building locally
+
+Run the following commands from the repository root:
+
+```sh
+# Build Zsh
+docker buildx bake zsh
+
+# Build a specific Zsh version
+ZSH_VERSION=5.9.2 docker buildx bake zsh
+
+# Build Oh My Zsh
+docker buildx bake ohmyzsh
+
+# Build Oh My Zsh using the local Zsh target
+ZSH_VERSION=5.9.2 \
+ZSH_BASE_IMAGE=ohmyzsh/zsh:5.9.2 \
+LINK_ZSH=true \
+docker buildx bake ohmyzsh
+```
+
+Use `docker buildx bake --print <target>` to inspect the resolved build configuration.
 
 ## Build system
 
-The current workflow ([`main.yml`](https://github.com/ohmyzsh/docker/blob/main/.github/workflows/main.yml)) is triggered via the `schedule` event on Mondays, Wednesdays and Fridays.
+The build system consists of two GitHub Actions workflows:
 
-First, it calls all `build.sh` scripts for all found image directories (those that contain `Dockerfile` files), which have the logic to build all tags of the image. The build script for `ohmyzsh/zsh`, for instance, dynamically fetches all tags of `zshusers/zsh` and builds `ohmyzsh/zsh` for all of them. The script should properly register the tags as well, **including the `latest` tag**, which is the default when doing `docker pull <image-name>`.
+- [`main.yml`](https://github.com/ohmyzsh/docker/blob/main/.github/workflows/main.yml) manages triggers, version matrices and Docker Hub README updates.
+- [`build-image.yml`](https://github.com/ohmyzsh/docker/blob/main/.github/workflows/build-image.yml) builds, signs and replicates each image pair using Docker's [GitHub Builder](https://github.com/docker/github-builder).
 
-After that, the workflow logs into Docker Hub and pushes all the generated images. This is possible because the environment that built the Docker images is the same, so the previously built images are still present.
+| Event                  | Images built                                | Published |
+| ---------------------- | ------------------------------------------- | --------- |
+| Pull request           | `master`, `5.9.2` and `4.3.11` pairs        | No        |
+| Push to `main`         | All 38 pairs                                | Yes       |
+| Manual dispatch        | All pairs and historical Oh My Zsh releases | Yes       |
+| `omz-release` dispatch | Released Oh My Zsh version on stable Zsh    | Yes       |
 
-Lastly, if the image directories contain a `README.md` file, those are updated in the Docker Hub page as well, using the `.github/scripts/update-image-readme.js` script. Note that for this to work, the environment needs a `DH_USERNAME` and `DH_PASSWORD` that is supported by the API.
+Dependabot checks for Debian base image updates weekly. Merging an update triggers a full rebuild.
 
-Requirements for Docker Hub image README updates:
+> [!WARNING]
+> Manual dispatch publishes production tags, even when selecting a different branch.
 
-- Valid username: it should be a member of the Docker Hub ohmyzsh organization.
-- Valid password for the README update API: needs to be a password. **Personal Access Tokens (PAT) are not supported**.
-- The user needs to have `owner` permission over the Docker Hub images.
+### Publication
 
-## `build.sh` script
+For each Zsh version, the workflow follows this process:
 
-Example for `ohmyzsh/zsh`:
-
-```sh
-#!/bin/bash
-
-# Enter the directory
-cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1
-
-# Get image username
-USERNAME="$1"
-# Get image from directory name
-IMAGE="$(basename "$(pwd)")"
-
-# List of published zshusers/zsh Docker images
-versions="$(wget -qO- https://registry.hub.docker.com/v1/repositories/zshusers/zsh/tags | sed 's/[^0-9.]*"name": "\([^"]*\)"[^0-9.]*/\n\1\n/g;s/^\n//')"
-
-# Build images
-for version in $versions; do
-    docker buildx build -t "$USERNAME/$IMAGE:$version" --build-arg ZSH_VERSION="$version" .
-done
-
-# Tag latest image
-latest=$(tr ' ' '\n' <<< "$versions" | sed '/^$/d' | sort -V | tail -2 | head -1)
-docker tag "$USERNAME/$IMAGE:$latest" "$USERNAME/$IMAGE:latest"
+```mermaid
+flowchart TD
+    A[Build and sign Zsh on GHCR] --> B[Replicate Zsh to Docker Hub]
+    A --> C[Build and sign Oh My Zsh on GHCR]
+    C --> D[Replicate Oh My Zsh to Docker Hub]
 ```
 
-1. Write in bash and properly set the shebang to `#!/bin/bash`.
-2. Get the image username passed as the first argument (`DOCKERHUB_ORG` GitHub Actions secret).
-3. Run the logic for getting all tags for the image.
-4. For each tag, run `docker buildx build` and tag the image accoordingly.
-5. Finally, tag with `latest` the appropriate Docker image. In the example, that's the last version as obtained by `sort -V`.
+Oh My Zsh is built using the exact digest of the corresponding Zsh image. Both images include signatures, SBOMs and SLSA provenance.
+
+The [`replicate-image.sh`](https://github.com/ohmyzsh/docker/blob/main/.github/scripts/replicate-image.sh) script copies each image to Docker Hub, preserving its digest and associated attestations across both registries.
+
+Publication runs are queued to prevent concurrent tag updates.
+
+### Docker Hub README updates
+
+After successful publication, [`update-image-readme.js`](https://github.com/ohmyzsh/docker/blob/main/.github/scripts/update-image-readme.js) discovers directories containing a `Dockerfile` and publishes their corresponding `README.md` to Docker Hub.
+
+Docker Hub replication and README updates use the `DOCKERHUB_USER` and `DOCKERHUB_TOKEN` secrets. GHCR publication uses the built-in `GITHUB_TOKEN`.
+
+## Further documentation
+
+See the [CI workflow guide](https://github.com/ohmyzsh/docker/blob/main/docs/ci-workflow.md) for implementation details, credential requirements, signature verification, isolated publication testing and failure recovery.
